@@ -455,7 +455,7 @@ def _inventory_dialog_body():
                     st.cache_data.clear()
                     st.session_state.active_edit_inv_id = int(ei_id)
                     st.session_state.inv_edit_status_msg = (
-                        f"✅ Na-update ang item '{ei_name}'! Nananatiling bukas ang Manage Inventory dialog."
+                        f"✅  Item has been updated '{ei_name}'!"
                     )
                     st.rerun(scope="fragment")
 
