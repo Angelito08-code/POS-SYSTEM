@@ -196,6 +196,10 @@ if "cart" not in st.session_state:
     st.session_state.cart = []
 if "barcode_input" not in st.session_state:
     st.session_state.barcode_input = ""
+if "active_edit_serv_id" not in st.session_state:
+    st.session_state.active_edit_serv_id = None
+if "active_edit_inv_id" not in st.session_state:
+    st.session_state.active_edit_inv_id = None
 
 # ---------------------------------------------------------
 # DIALOGS (MODALS)
@@ -241,24 +245,56 @@ def services_manager_dialog():
         st.dataframe(df_serv, use_container_width=True, hide_index=True)
         
         service_options = {f"{row['name']} (ID: {row['id']} - ₱{row['price']:,.2f})": row['id'] for _, row in df_serv.iterrows()}
-        selected_serv_label = st.selectbox("Search & Select Service to Edit", options=["-- Search Service by Name --"] + list(service_options.keys()), key="edit_serv_select")
-        
+        option_labels = ["-- Search Service by Name --"] + list(service_options.keys())
+
+        # I-sync ang dropdown sa active_edit_serv_id kung may naka-open nang edit form
+        default_idx = 0
+        if st.session_state.active_edit_serv_id in service_options.values():
+            for idx_opt, lbl in enumerate(option_labels):
+                if lbl != "-- Search Service by Name --" and service_options[lbl] == st.session_state.active_edit_serv_id:
+                    default_idx = idx_opt
+                    break
+
+        selected_serv_label = st.selectbox(
+            "Search & Select Service to Edit",
+            options=option_labels,
+            index=default_idx,
+            key="edit_serv_select"
+        )
+
         if selected_serv_label != "-- Search Service by Name --":
-            edit_id = service_options[selected_serv_label]
-            selected_row = df_serv[df_serv["id"] == edit_id].iloc[0]
-            with st.form("edit_serv_form"):
+            st.session_state.active_edit_serv_id = service_options[selected_serv_label]
+        else:
+            st.session_state.active_edit_serv_id = None
+
+        active_id = st.session_state.active_edit_serv_id
+        if active_id is not None and active_id in df_serv["id"].values:
+            selected_row = df_serv[df_serv["id"] == active_id].iloc[0]
+            with st.form(f"edit_serv_form_{active_id}"):
+                st.caption(f"Editing Service ID: **{int(selected_row['id'])}** — Mananatiling bukas ang form na ito pagkatapos mag-Update.")
                 e_id = st.number_input("Edit Service ID", value=int(selected_row["id"]), min_value=1, step=1)
                 e_name = st.text_input("Edit Service Name", value=selected_row["name"])
                 e_price = st.number_input("Edit Price (₱)", value=float(selected_row["price"]), min_value=0.0, step=1.0)
-                update_sub = st.form_submit_button("💾 Update Service")
+                
+                col_upd, col_cls = st.columns([2, 1])
+                with col_upd:
+                    update_sub = st.form_submit_button("💾 Update Service", type="primary", use_container_width=True)
+                with col_cls:
+                    close_edit_sub = st.form_submit_button("✖️ Close Edit Form", use_container_width=True)
+
                 if update_sub:
                     conn = get_db_connection()
                     cursor = conn.cursor()
-                    cursor.execute("UPDATE items SET id=%s, name=%s, price=%s WHERE id=%s", (e_id, e_name, e_price, edit_id))
+                    cursor.execute("UPDATE items SET id=%s, name=%s, price=%s WHERE id=%s", (int(e_id), e_name, float(e_price), int(active_id)))
                     conn.commit()
                     conn.close()
                     st.cache_data.clear()
-                    st.success("Service updated successfully!")
+                    st.session_state.active_edit_serv_id = int(e_id)
+                    st.success("✅ Service updated! Nananatiling bukas ang form para pwede mo pang i-review o i-edit.")
+                    st.rerun()
+
+                if close_edit_sub:
+                    st.session_state.active_edit_serv_id = None
                     st.rerun()
 
         st.divider()
@@ -267,10 +303,12 @@ def services_manager_dialog():
             del_id = service_options[del_serv_label]
             conn = get_db_connection()
             cursor = conn.cursor()
-            cursor.execute("DELETE FROM items WHERE id=%s", (del_id,))
+            cursor.execute("DELETE FROM items WHERE id=%s", (int(del_id),))
             conn.commit()
             conn.close()
             st.cache_data.clear()
+            if st.session_state.active_edit_serv_id == del_id:
+                st.session_state.active_edit_serv_id = None
             st.success("Service deleted.")
             st.rerun()
 
@@ -303,12 +341,32 @@ def inventory_manager_dialog():
         st.dataframe(df_inv, use_container_width=True, hide_index=True)
         
         inv_options = {f"[{row['category']}] {row['name']} (ID: {row['id']} - ₱{row['price']:,.2f})": row['id'] for _, row in df_inv.iterrows()}
-        selected_inv_label = st.selectbox("Search & Select Inventory Item to Edit", options=["-- Search Item by Name --"] + list(inv_options.keys()), key="edit_inv_select")
-        
+        inv_option_labels = ["-- Search Item by Name --"] + list(inv_options.keys())
+
+        default_inv_idx = 0
+        if st.session_state.active_edit_inv_id in inv_options.values():
+            for idx_opt, lbl in enumerate(inv_option_labels):
+                if lbl != "-- Search Item by Name --" and inv_options[lbl] == st.session_state.active_edit_inv_id:
+                    default_inv_idx = idx_opt
+                    break
+
+        selected_inv_label = st.selectbox(
+            "Search & Select Inventory Item to Edit",
+            options=inv_option_labels,
+            index=default_inv_idx,
+            key="edit_inv_select"
+        )
+
         if selected_inv_label != "-- Search Item by Name --":
-            edit_inv_id = inv_options[selected_inv_label]
-            selected_inv_row = df_inv[df_inv["id"] == edit_inv_id].iloc[0]
-            with st.form("edit_inv_form"):
+            st.session_state.active_edit_inv_id = inv_options[selected_inv_label]
+        else:
+            st.session_state.active_edit_inv_id = None
+
+        active_inv_id = st.session_state.active_edit_inv_id
+        if active_inv_id is not None and active_inv_id in df_inv["id"].values:
+            selected_inv_row = df_inv[df_inv["id"] == active_inv_id].iloc[0]
+            with st.form(f"edit_inv_form_{active_inv_id}"):
+                st.caption(f"Editing Item ID: **{int(selected_inv_row['id'])}** — Mananatiling bukas ang form na ito pagkatapos mag-Update.")
                 ei_id = st.number_input("Edit Item ID", value=int(selected_inv_row["id"]), min_value=1, step=1)
                 ei_name = st.text_input("Edit Item Name", value=selected_inv_row["name"])
                 
@@ -324,16 +382,28 @@ def inventory_manager_dialog():
                 current_bc = selected_inv_row["barcode"]
                 ei_barcode = st.text_input("Edit Barcode", value=str(current_bc) if pd.notna(current_bc) else "")
                 
-                update_inv_sub = st.form_submit_button("💾 Update Inventory Item")
+                col_upd, col_cls = st.columns([2, 1])
+                with col_upd:
+                    update_inv_sub = st.form_submit_button("💾 Update Inventory Item", type="primary", use_container_width=True)
+                with col_cls:
+                    close_inv_edit_sub = st.form_submit_button("✖️ Close Edit Form", use_container_width=True)
+
                 if update_inv_sub:
                     conn = get_db_connection()
                     cursor = conn.cursor()
-                    cursor.execute("UPDATE items SET id=%s, name=%s, category=%s, price=%s, stock=%s, barcode=%s WHERE id=%s", 
-                                   (ei_id, ei_name, ei_category, ei_price, ei_stock, ei_barcode if ei_barcode else None, edit_inv_id))
+                    cursor.execute(
+                        "UPDATE items SET id=%s, name=%s, category=%s, price=%s, stock=%s, barcode=%s WHERE id=%s",
+                        (int(ei_id), ei_name, ei_category, float(ei_price), int(ei_stock), ei_barcode if ei_barcode else None, int(active_inv_id))
+                    )
                     conn.commit()
                     conn.close()
                     st.cache_data.clear()
-                    st.success("Inventory item updated successfully!")
+                    st.session_state.active_edit_inv_id = int(ei_id)
+                    st.success("✅ Inventory item updated! Nananatiling bukas ang form para pwede mo pang i-review o i-edit.")
+                    st.rerun()
+
+                if close_inv_edit_sub:
+                    st.session_state.active_edit_inv_id = None
                     st.rerun()
 
         st.divider()
@@ -342,10 +412,12 @@ def inventory_manager_dialog():
             del_inv_id = inv_options[del_inv_label]
             conn = get_db_connection()
             cursor = conn.cursor()
-            cursor.execute("DELETE FROM items WHERE id=%s", (del_inv_id,))
+            cursor.execute("DELETE FROM items WHERE id=%s", (int(del_inv_id),))
             conn.commit()
             conn.close()
             st.cache_data.clear()
+            if st.session_state.active_edit_inv_id == del_inv_id:
+                st.session_state.active_edit_inv_id = None
             st.success("Item deleted.")
             st.rerun()
 
