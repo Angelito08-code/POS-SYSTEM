@@ -200,6 +200,8 @@ if "active_edit_serv_id" not in st.session_state:
     st.session_state.active_edit_serv_id = None
 if "active_edit_inv_id" not in st.session_state:
     st.session_state.active_edit_inv_id = None
+if "inv_edit_status_msg" not in st.session_state:
+    st.session_state.inv_edit_status_msg = ""
 
 # ---------------------------------------------------------
 # DIALOGS (MODALS)
@@ -247,7 +249,6 @@ def services_manager_dialog():
         service_options = {f"{row['name']} (ID: {row['id']} - ₱{row['price']:,.2f})": row['id'] for _, row in df_serv.iterrows()}
         option_labels = ["-- Search Service by Name --"] + list(service_options.keys())
 
-        # I-sync ang dropdown sa active_edit_serv_id kung may naka-open nang edit form
         default_idx = 0
         if st.session_state.active_edit_serv_id in service_options.values():
             for idx_opt, lbl in enumerate(option_labels):
@@ -336,6 +337,9 @@ def inventory_manager_dialog():
     st.divider()
     st.subheader("Edit / Delete Inventory ")
     df_inv = load_inventory()
+
+    if st.session_state.inv_edit_status_msg:
+        st.success(st.session_state.inv_edit_status_msg)
     
     if not df_inv.empty:
         st.dataframe(df_inv, use_container_width=True, hide_index=True)
@@ -358,15 +362,19 @@ def inventory_manager_dialog():
         )
 
         if selected_inv_label != "-- Search Item by Name --":
-            st.session_state.active_edit_inv_id = inv_options[selected_inv_label]
+            new_id = inv_options[selected_inv_label]
+            if st.session_state.active_edit_inv_id != new_id:
+                st.session_state.active_edit_inv_id = new_id
+                st.session_state.inv_edit_status_msg = ""
         else:
             st.session_state.active_edit_inv_id = None
+            st.session_state.inv_edit_status_msg = ""
 
         active_inv_id = st.session_state.active_edit_inv_id
         if active_inv_id is not None and active_inv_id in df_inv["id"].values:
             selected_inv_row = df_inv[df_inv["id"] == active_inv_id].iloc[0]
             with st.form(f"edit_inv_form_{active_inv_id}"):
-                st.caption(f"Editing Item ID: **{int(selected_inv_row['id'])}** — Mananatiling bukas ang form na ito pagkatapos mag-Update.")
+                st.caption(f"Editing Item ID: **{int(selected_inv_row['id'])}** — Hindi isasara ang Manage Inventory o edit form pagkatapos mag-Update.")
                 ei_id = st.number_input("Edit Item ID", value=int(selected_inv_row["id"]), min_value=1, step=1)
                 ei_name = st.text_input("Edit Item Name", value=selected_inv_row["name"])
                 
@@ -399,11 +407,12 @@ def inventory_manager_dialog():
                     conn.close()
                     st.cache_data.clear()
                     st.session_state.active_edit_inv_id = int(ei_id)
-                    st.success("✅ Inventory item updated! Nananatiling bukas ang form para pwede mo pang i-review o i-edit.")
+                    st.session_state.inv_edit_status_msg = f"✅ Na-update ang item '{ei_name}'! Nananatiling bukas ang Manage Inventory at edit form."
                     st.rerun()
 
                 if close_inv_edit_sub:
                     st.session_state.active_edit_inv_id = None
+                    st.session_state.inv_edit_status_msg = ""
                     st.rerun()
 
         st.divider()
@@ -418,6 +427,7 @@ def inventory_manager_dialog():
             st.cache_data.clear()
             if st.session_state.active_edit_inv_id == del_inv_id:
                 st.session_state.active_edit_inv_id = None
+                st.session_state.inv_edit_status_msg = ""
             st.success("Item deleted.")
             st.rerun()
 
