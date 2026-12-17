@@ -198,6 +198,8 @@ if "barcode_input" not in st.session_state:
     st.session_state.barcode_input = ""
 if "active_edit_serv_id" not in st.session_state:
     st.session_state.active_edit_serv_id = None
+if "serv_edit_status_msg" not in st.session_state:
+    st.session_state.serv_edit_status_msg = ""
 if "active_edit_inv_id" not in st.session_state:
     st.session_state.active_edit_inv_id = None
 if "inv_edit_status_msg" not in st.session_state:
@@ -222,8 +224,8 @@ def tax_settings_dialog():
         st.success("Settings saved successfully!")
         st.rerun()
 
-@st.dialog("🖨️ Manage Services", width="large")
-def services_manager_dialog():
+@st.fragment
+def _services_dialog_body():
     st.subheader("Add New Service")
     with st.form("service_form", clear_on_submit=True):
         s_name = st.text_input("Service Name")
@@ -232,21 +234,30 @@ def services_manager_dialog():
         if submitted and s_name:
             conn = get_db_connection()
             cursor = conn.cursor()
-            cursor.execute("INSERT INTO items (name, category, price, stock, barcode) VALUES (%s, 'Services', %s, -1, NULL)", (s_name, s_price))
+            cursor.execute(
+                "INSERT INTO items (name, category, price, stock, barcode) VALUES (%s, 'Services', %s, -1, NULL)",
+                (s_name, s_price),
+            )
             conn.commit()
             conn.close()
             st.cache_data.clear()
-            st.success("Service added to Supabase!")
-            st.rerun()
+            st.session_state.serv_edit_status_msg = "✅ Service added to Supabase!"
+            st.rerun(scope="fragment")
 
     st.divider()
     st.subheader("Edit / Delete Services")
     df_serv = load_services()
-    
+
+    if st.session_state.serv_edit_status_msg:
+        st.success(st.session_state.serv_edit_status_msg)
+
     if not df_serv.empty:
         st.dataframe(df_serv, use_container_width=True, hide_index=True)
-        
-        service_options = {f"{row['name']} (ID: {row['id']} - ₱{row['price']:,.2f})": row['id'] for _, row in df_serv.iterrows()}
+
+        service_options = {
+            f"{row['name']} (ID: {row['id']} - ₱{row['price']:,.2f})": row["id"]
+            for _, row in df_serv.iterrows()
+        }
         option_labels = ["-- Search Service by Name --"] + list(service_options.keys())
 
         default_idx = 0
@@ -256,27 +267,33 @@ def services_manager_dialog():
                     default_idx = idx_opt
                     break
 
-        selected_serv_label = st.selectbox(
+        def _on_serv_select_change():
+            chosen = st.session_state.edit_serv_select
+            if chosen != "-- Search Service by Name --":
+                st.session_state.active_edit_serv_id = service_options[chosen]
+            else:
+                st.session_state.active_edit_serv_id = None
+            st.session_state.serv_edit_status_msg = ""
+
+        st.selectbox(
             "Search & Select Service to Edit",
             options=option_labels,
             index=default_idx,
-            key="edit_serv_select"
+            key="edit_serv_select",
+            on_change=_on_serv_select_change,
         )
-
-        if selected_serv_label != "-- Search Service by Name --":
-            st.session_state.active_edit_serv_id = service_options[selected_serv_label]
-        else:
-            st.session_state.active_edit_serv_id = None
 
         active_id = st.session_state.active_edit_serv_id
         if active_id is not None and active_id in df_serv["id"].values:
             selected_row = df_serv[df_serv["id"] == active_id].iloc[0]
             with st.form(f"edit_serv_form_{active_id}"):
-                st.caption(f"Editing Service ID: **{int(selected_row['id'])}** — Mananatiling bukas ang form na ito pagkatapos mag-Update.")
+                st.caption(
+                    f"Editing Service ID: **{int(selected_row['id'])}** — Mananatiling bukas ang Manage Services dialog at edit form pagkatapos mag-Update."
+                )
                 e_id = st.number_input("Edit Service ID", value=int(selected_row["id"]), min_value=1, step=1)
                 e_name = st.text_input("Edit Service Name", value=selected_row["name"])
                 e_price = st.number_input("Edit Price (₱)", value=float(selected_row["price"]), min_value=0.0, step=1.0)
-                
+
                 col_upd, col_cls = st.columns([2, 1])
                 with col_upd:
                     update_sub = st.form_submit_button("💾 Update Service", type="primary", use_container_width=True)
@@ -286,20 +303,30 @@ def services_manager_dialog():
                 if update_sub:
                     conn = get_db_connection()
                     cursor = conn.cursor()
-                    cursor.execute("UPDATE items SET id=%s, name=%s, price=%s WHERE id=%s", (int(e_id), e_name, float(e_price), int(active_id)))
+                    cursor.execute(
+                        "UPDATE items SET id=%s, name=%s, price=%s WHERE id=%s",
+                        (int(e_id), e_name, float(e_price), int(active_id)),
+                    )
                     conn.commit()
                     conn.close()
                     st.cache_data.clear()
                     st.session_state.active_edit_serv_id = int(e_id)
-                    st.success("✅ Service updated! Nananatiling bukas ang form para pwede mo pang i-review o i-edit.")
-                    st.rerun()
+                    st.session_state.serv_edit_status_msg = (
+                        f"✅ Na-update ang service '{e_name}'! Nananatiling bukas ang Manage Services dialog."
+                    )
+                    st.rerun(scope="fragment")
 
                 if close_edit_sub:
                     st.session_state.active_edit_serv_id = None
-                    st.rerun()
+                    st.session_state.serv_edit_status_msg = ""
+                    st.rerun(scope="fragment")
 
         st.divider()
-        del_serv_label = st.selectbox("Search & Select Service to Delete", options=["-- Search Service by Name --"] + list(service_options.keys()), key="del_serv_select")
+        del_serv_label = st.selectbox(
+            "Search & Select Service to Delete",
+            options=["-- Search Service by Name --"] + list(service_options.keys()),
+            key="del_serv_select",
+        )
         if del_serv_label != "-- Search Service by Name --" and st.button("🗑️ Delete Selected Service"):
             del_id = service_options[del_serv_label]
             conn = get_db_connection()
@@ -310,11 +337,16 @@ def services_manager_dialog():
             st.cache_data.clear()
             if st.session_state.active_edit_serv_id == del_id:
                 st.session_state.active_edit_serv_id = None
-            st.success("Service deleted.")
-            st.rerun()
+                st.session_state.serv_edit_status_msg = ""
+            st.session_state.serv_edit_status_msg = "🗑️ Service deleted."
+            st.rerun(scope="fragment")
 
-@st.dialog("📦 Manage Inventory", width="large")
-def inventory_manager_dialog():
+@st.dialog("🖨️ Manage Services", width="large")
+def services_manager_dialog():
+    _services_dialog_body()
+
+@st.fragment
+def _inventory_dialog_body():
     st.subheader("Add New Inventory Item")
     with st.form("inventory_form", clear_on_submit=True):
         i_name = st.text_input("Item Name")
@@ -326,13 +358,15 @@ def inventory_manager_dialog():
         if submitted and i_name:
             conn = get_db_connection()
             cursor = conn.cursor()
-            cursor.execute("INSERT INTO items (name, category, price, stock, barcode) VALUES (%s, %s, %s, %s, %s)", 
-                           (i_name, i_category, i_price, i_stock, i_barcode if i_barcode else None))
+            cursor.execute(
+                "INSERT INTO items (name, category, price, stock, barcode) VALUES (%s, %s, %s, %s, %s)",
+                (i_name, i_category, i_price, i_stock, i_barcode if i_barcode else None),
+            )
             conn.commit()
             conn.close()
             st.cache_data.clear()
-            st.success("Inventory item added to Supabase!")
-            st.rerun()
+            st.session_state.inv_edit_status_msg = "✅ Inventory item added to Supabase!"
+            st.rerun(scope="fragment")
 
     st.divider()
     st.subheader("Edit / Delete Inventory ")
@@ -340,11 +374,14 @@ def inventory_manager_dialog():
 
     if st.session_state.inv_edit_status_msg:
         st.success(st.session_state.inv_edit_status_msg)
-    
+
     if not df_inv.empty:
         st.dataframe(df_inv, use_container_width=True, hide_index=True)
-        
-        inv_options = {f"[{row['category']}] {row['name']} (ID: {row['id']} - ₱{row['price']:,.2f})": row['id'] for _, row in df_inv.iterrows()}
+
+        inv_options = {
+            f"[{row['category']}] {row['name']} (ID: {row['id']} - ₱{row['price']:,.2f})": row["id"]
+            for _, row in df_inv.iterrows()
+        }
         inv_option_labels = ["-- Search Item by Name --"] + list(inv_options.keys())
 
         default_inv_idx = 0
@@ -354,42 +391,44 @@ def inventory_manager_dialog():
                     default_inv_idx = idx_opt
                     break
 
-        selected_inv_label = st.selectbox(
+        def _on_inv_select_change():
+            chosen = st.session_state.edit_inv_select
+            if chosen != "-- Search Item by Name --":
+                st.session_state.active_edit_inv_id = inv_options[chosen]
+            else:
+                st.session_state.active_edit_inv_id = None
+            st.session_state.inv_edit_status_msg = ""
+
+        st.selectbox(
             "Search & Select Inventory Item to Edit",
             options=inv_option_labels,
             index=default_inv_idx,
-            key="edit_inv_select"
+            key="edit_inv_select",
+            on_change=_on_inv_select_change,
         )
-
-        if selected_inv_label != "-- Search Item by Name --":
-            new_id = inv_options[selected_inv_label]
-            if st.session_state.active_edit_inv_id != new_id:
-                st.session_state.active_edit_inv_id = new_id
-                st.session_state.inv_edit_status_msg = ""
-        else:
-            st.session_state.active_edit_inv_id = None
-            st.session_state.inv_edit_status_msg = ""
 
         active_inv_id = st.session_state.active_edit_inv_id
         if active_inv_id is not None and active_inv_id in df_inv["id"].values:
             selected_inv_row = df_inv[df_inv["id"] == active_inv_id].iloc[0]
             with st.form(f"edit_inv_form_{active_inv_id}"):
-                st.caption(f"Editing Item ID: **{int(selected_inv_row['id'])}** — Hindi isasara ang Manage Inventory o edit form pagkatapos mag-Update.")
+                st.caption(
+                    f"Editing Item ID: **{int(selected_inv_row['id'])}** — Mananatiling bukas ang Manage Inventory dialog at edit form pagkatapos mag-Update."
+                )
                 ei_id = st.number_input("Edit Item ID", value=int(selected_inv_row["id"]), min_value=1, step=1)
                 ei_name = st.text_input("Edit Item Name", value=selected_inv_row["name"])
-                
+
                 current_cat = selected_inv_row["category"]
                 cat_index = INVENTORY_CATEGORIES.index(current_cat) if current_cat in INVENTORY_CATEGORIES else 0
                 ei_category = st.selectbox("Edit Category", options=INVENTORY_CATEGORIES, index=cat_index)
-                
+
                 ei_price = st.number_input("Edit Price (₱)", value=float(selected_inv_row["price"]), min_value=0.0, step=1.0)
-                
+
                 initial_stock = int(selected_inv_row["stock"])
                 ei_stock = st.number_input("Edit Stock", value=initial_stock, min_value=-1, step=1)
-                
+
                 current_bc = selected_inv_row["barcode"]
                 ei_barcode = st.text_input("Edit Barcode", value=str(current_bc) if pd.notna(current_bc) else "")
-                
+
                 col_upd, col_cls = st.columns([2, 1])
                 with col_upd:
                     update_inv_sub = st.form_submit_button("💾 Update Inventory Item", type="primary", use_container_width=True)
@@ -401,22 +440,36 @@ def inventory_manager_dialog():
                     cursor = conn.cursor()
                     cursor.execute(
                         "UPDATE items SET id=%s, name=%s, category=%s, price=%s, stock=%s, barcode=%s WHERE id=%s",
-                        (int(ei_id), ei_name, ei_category, float(ei_price), int(ei_stock), ei_barcode if ei_barcode else None, int(active_inv_id))
+                        (
+                            int(ei_id),
+                            ei_name,
+                            ei_category,
+                            float(ei_price),
+                            int(ei_stock),
+                            ei_barcode if ei_barcode else None,
+                            int(active_inv_id),
+                        ),
                     )
                     conn.commit()
                     conn.close()
                     st.cache_data.clear()
                     st.session_state.active_edit_inv_id = int(ei_id)
-                    st.session_state.inv_edit_status_msg = f"✅ Na-update ang item '{ei_name}'! Nananatiling bukas ang Manage Inventory at edit form."
-                    st.rerun()
+                    st.session_state.inv_edit_status_msg = (
+                        f"✅ Na-update ang item '{ei_name}'! Nananatiling bukas ang Manage Inventory dialog."
+                    )
+                    st.rerun(scope="fragment")
 
                 if close_inv_edit_sub:
                     st.session_state.active_edit_inv_id = None
                     st.session_state.inv_edit_status_msg = ""
-                    st.rerun()
+                    st.rerun(scope="fragment")
 
         st.divider()
-        del_inv_label = st.selectbox("Search & Select Inventory Item to Delete", options=["-- Search Item by Name --"] + list(inv_options.keys()), key="del_inv_select")
+        del_inv_label = st.selectbox(
+            "Search & Select Inventory Item to Delete",
+            options=["-- Search Item by Name --"] + list(inv_options.keys()),
+            key="del_inv_select",
+        )
         if del_inv_label != "-- Search Item by Name --" and st.button("🗑️ Delete Selected Item", key="btn_del_inv"):
             del_inv_id = inv_options[del_inv_label]
             conn = get_db_connection()
@@ -428,8 +481,12 @@ def inventory_manager_dialog():
             if st.session_state.active_edit_inv_id == del_inv_id:
                 st.session_state.active_edit_inv_id = None
                 st.session_state.inv_edit_status_msg = ""
-            st.success("Item deleted.")
-            st.rerun()
+            st.session_state.inv_edit_status_msg = "🗑️ Item deleted."
+            st.rerun(scope="fragment")
+
+@st.dialog("📦 Manage Inventory", width="large")
+def inventory_manager_dialog():
+    _inventory_dialog_body()
 
 @st.dialog("🏷️ Edit Item Discount")
 def edit_discount_dialog(index, item):
