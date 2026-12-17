@@ -412,7 +412,7 @@ def _inventory_dialog_body():
             selected_inv_row = df_inv[df_inv["id"] == active_inv_id].iloc[0]
             with st.form(f"edit_inv_form_{active_inv_id}"):
                 st.caption(
-                    f"Editing Item ID: **{int(selected_inv_row['id'])}** — Mananatiling bukas ang Manage Inventory dialog at edit form pagkatapos mag-Update."
+                    f"Editing Item ID: **{int(selected_inv_row['id'])}**"
                 )
                 ei_id = st.number_input("Edit Item ID", value=int(selected_inv_row["id"]), min_value=1, step=1)
                 ei_name = st.text_input("Edit Item Name", value=selected_inv_row["name"])
